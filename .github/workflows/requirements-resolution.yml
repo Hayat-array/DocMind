@@ -1,0 +1,21 @@
+name: Python dependency resolution
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.9"
+      - name: Resolve runtime dependencies for Vercel Python 3.12
+        run: uv pip compile requirements.txt --python-version 3.12 --output-file /tmp/docmind-resolved.txt
