@@ -7,15 +7,15 @@ from groq import Groq
 
 def generate_answer(question, context_chunks):
     """Answer a document question using the retrieved chunks."""
+    if not context_chunks:
+        return "I couldn't find the answer in the provided document."
+
     load_dotenv()
     api_key = os.getenv("GROQ_API_KEY")
     if not api_key:
         raise RuntimeError(
             "Groq is not configured. Set GROQ_API_KEY in Vercel Environment Variables."
         )
-
-    if not context_chunks:
-        return "I couldn't find the answer in the provided document."
 
     context = "\n\n".join(
         f"Chunk {index}: {chunk}"
