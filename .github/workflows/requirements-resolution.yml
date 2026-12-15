@@ -19,3 +19,19 @@ jobs:
           version: "0.13.9"
       - name: Resolve runtime dependencies for Vercel Python 3.12
         run: uv pip compile requirements.txt --python-version 3.12 --output-file /tmp/docmind-resolved.txt
+      - name: Install runtime dependencies without deployment
+        run: uv pip install --python 3.12 --target /tmp/docmind-function-deps -r requirements.txt
+      - name: Check installed dependency footprint
+        run: |
+          size_mb=$(du -sm /tmp/docmind-function-deps | cut -f1)
+          echo "Installed Python dependencies: ${size_mb} MB (uncompressed)"
+          if [ "$size_mb" -ge 450 ]; then
+            echo "::error::Dependency footprint approaches Vercel's 500 MB function bundle limit"
+            exit 1
+          fi
+      - name: Verify runtime imports without credentials
+        env:
+          PYTHONPATH: /tmp/docmind-function-deps
+        run: |
+          python -c "import flask, pypdf, groq, upstash_vector, langchain_text_splitters; print('DocMind runtime imports OK')"
+
