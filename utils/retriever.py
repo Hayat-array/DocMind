@@ -23,7 +23,7 @@
 #             retrieved_chunks.append(chunks[idx])
 
 #     return retrieved_chunks
-from utils.embeddings import index
+from utils.embeddings import get_index
 import logging
 
 
@@ -93,7 +93,7 @@ def retrieve_context(query, top_k=3, namespace="default"):
     """
 
     try:
-        results = index.query(
+        results = get_index().query(
             data=query,
             top_k=max(top_k, 5),
             include_metadata=True,
