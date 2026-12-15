@@ -1,160 +1,52 @@
-# # import os
-# # import pickle
-# # import faiss
-# # import numpy as np
-# # from sentence_transformers import SentenceTransformer
+"""Upstash Vector storage for document text.
 
-# # # Load embedding model only once
-# # model = SentenceTransformer("all-MiniLM-L6-v2")
+The index is intentionally initialized only when a document is uploaded or
+queried. A missing deployment secret must not crash the public home page.
+"""
+from functools import lru_cache
 
-
-# # def create_embeddings(chunks):
-# #     """
-# #     Convert text chunks into embeddings.
-# #     """
-# #     embeddings = model.encode(chunks)
-# #     return np.array(embeddings, dtype="float32")
-
-
-# # def save_faiss_index(chunks, index_path="database/faiss_index"):
-# #     """
-# #     Create a FAISS index and save it along with the text chunks.
-# #     """
-
-# #     embeddings = create_embeddings(chunks)
-
-# #     dimension = embeddings.shape[1]
-
-# #     index = faiss.IndexFlatL2(dimension)
-# #     index.add(embeddings)
-
-# #     os.makedirs("database", exist_ok=True)
-
-# #     faiss.write_index(index, index_path)
-
-# #     with open(index_path + "_texts.pkl", "wb") as f:
-# #         pickle.dump(chunks, f)
-
-# #     print("✅ FAISS index saved successfully.")
-
-
-# # def load_faiss_index(index_path="database/faiss_index"):
-# #     """
-# #     Load the saved FAISS index and corresponding text chunks.
-# #     """
-
-# #     index = faiss.read_index(index_path)
-
-# #     with open(index_path + "_texts.pkl", "rb") as f:
-# #         chunks = pickle.load(f)
-
-# #     return index, chunks
-
-
-# # def embed_query(query):
-# #     """
-# #     Convert a user query into an embedding.
-# #     """
-
-# #     embedding = model.encode([query])
-
-# #     return np.array(embedding, dtype="float32")
-
-# import os
-# from upstash_vector import Index
-
-# # Reads UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN from env
-# index = Index.from_env()
-
-
-# def save_faiss_index(chunks, namespace="default"):
-#     """
-#     Upserts text chunks into Upstash Vector.
-#     Upstash embeds the raw text server-side using the index's built-in
-#     embedding model (set when you create the index in the Upstash console —
-#     e.g. mixedbread-ai/mxbai-embed-large-v1 or BAAI/bge-large-en-v1.5).
-
-#     Kept the same function name as before so app.py doesn't need changes.
-#     """
-
-#     # Clear old vectors for this doc/session before inserting new ones
-#     index.reset(namespace=namespace)
-
-#     vectors = [
-#         (str(i), chunk, {"text": chunk})
-#         for i, chunk in enumerate(chunks)
-#     ]
-
-#     # Upstash batches internally; 100/request is a safe chunk size
-#     batch_size = 100
-#     for start in range(0, len(vectors), batch_size):
-#         index.upsert(vectors=vectors[start:start + batch_size], namespace=namespace)
-
-#     print(f"✅ {len(chunks)} chunks upserted to Upstash Vector.")
-
-
-# def load_faiss_index(namespace="default"):
-#     """
-#     No-op placeholder kept for compatibility with retriever.py's old import.
-#     Upstash has no local index/pickle to load — retrieval happens via query().
-#     """
-#     return index, namespace
-
-
-# def embed_query(query):
-#     """
-#     No-op placeholder — Upstash embeds the query text server-side too,
-#     so retriever.py just passes the raw string to index.query().
-#     """
-#     return query
-
-import os
 from dotenv import load_dotenv
 from upstash_vector import Index
 
-load_dotenv()
 
-# Reads UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN from env
-index = Index.from_env()
+@lru_cache(maxsize=1)
+def get_index():
+    load_dotenv()
+    try:
+        return Index.from_env()
+    except Exception as exc:
+        raise RuntimeError(
+            "Upstash Vector is not configured. Set UPSTASH_VECTOR_REST_URL "
+            "and UPSTASH_VECTOR_REST_TOKEN in Vercel Environment Variables."
+        ) from exc
 
 
 def save_faiss_index(chunks, namespace="default"):
-    """
-    Upserts text chunks into Upstash Vector.
-    Upstash embeds the raw text server-side using the index's built-in
-    embedding model (set when you create the index in the Upstash console —
-    e.g. mixedbread-ai/mxbai-embed-large-v1 or BAAI/bge-large-en-v1.5).
+    """Store chunks using Upstash's server-side embedding model.
 
-    Kept the same function name as before so app.py doesn't need changes.
+    The historical function name is preserved to avoid changing callers.
+    Note: the shared default namespace is not multi-user isolation.
     """
+    if not chunks:
+        raise ValueError("Cannot index an empty document.")
 
-    # Clear old vectors for this doc/session before inserting new ones
+    index = get_index()
     index.reset(namespace=namespace)
 
-    vectors = [
-        (str(i), chunk, {"text": chunk})
-        for i, chunk in enumerate(chunks)
-    ]
-
-    # Upstash batches internally; 100/request is a safe chunk size
     batch_size = 100
-    for start in range(0, len(vectors), batch_size):
-        index.upsert(vectors=vectors[start:start + batch_size], namespace=namespace)
-
-    print(f"✅ {len(chunks)} chunks upserted to Upstash Vector.")
+    for start in range(0, len(chunks), batch_size):
+        batch = [
+            (str(i), chunk, {"text": chunk})
+            for i, chunk in enumerate(chunks[start:start + batch_size], start=start)
+        ]
+        index.upsert(vectors=batch, namespace=namespace)
 
 
 def load_faiss_index(namespace="default"):
-    """
-    No-op placeholder kept for compatibility with retriever.py's old import.
-    Upstash has no local index/pickle to load — retrieval happens via query().
-    """
-    return index, namespace
+    """Compatibility wrapper: the live index is stored remotely in Upstash."""
+    return get_index(), namespace
 
 
 def embed_query(query):
-    """
-    No-op placeholder — Upstash embeds the query text server-side too,
-    so retriever.py just passes the raw string to index.query().
-    """
+    """Upstash embeds query text server-side; no local model is required."""
     return query
