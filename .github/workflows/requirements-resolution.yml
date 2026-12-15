@@ -43,5 +43,5 @@ jobs:
           GROQ_API_KEY: ""
           UPSTASH_VECTOR_REST_URL: ""
           UPSTASH_VECTOR_REST_TOKEN: ""
-        run: python -m unittest discover -s tests -p 'test_serverless_startup.py' -v
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
 
