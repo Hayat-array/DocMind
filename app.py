@@ -8,7 +8,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 
 from utils.pdf_loader import load_pdf
 from utils.chunking import create_chunks
-from utils.embeddings import save_faiss_index
+from utils.embeddings import UpstashConfigurationError, save_faiss_index
 from utils.retriever import retrieve_context
 from utils.generator import generate_answer
 
@@ -71,11 +71,19 @@ def index():
                         else:
                             save_faiss_index(chunks)
                             upload_message = "PDF uploaded and indexed successfully."
+                except UpstashConfigurationError:
+                    logger.warning("DocMind Upstash environment variables are missing")
+                    upload_error = (
+                        "Upstash is not configured for this deployment. "
+                        "Set UPSTASH_VECTOR_REST_URL and "
+                        "UPSTASH_VECTOR_REST_TOKEN for the Vercel Preview environment."
+                    )
                 except Exception:
                     logger.exception("DocMind PDF indexing failed")
                     upload_error = (
-                        "Document indexing is unavailable. Check Upstash "
-                        "configuration and deployment logs."
+                        "Document indexing failed. Confirm the Upstash REST URL/token "
+                        "and use an Upstash Vector index created with an embedding model. "
+                        "See the Vercel Runtime Logs for the exact error."
                     )
                 finally:
                     if path and os.path.exists(path):
