@@ -1,160 +1,85 @@
-# # import os
-# # import pickle
-# # import faiss
-# # import numpy as np
-# # from sentence_transformers import SentenceTransformer
+"""Upstash Vector storage for text documents.
 
-# # # Load embedding model only once
-# # model = SentenceTransformer("all-MiniLM-L6-v2")
-
-
-# # def create_embeddings(chunks):
-# #     """
-# #     Convert text chunks into embeddings.
-# #     """
-# #     embeddings = model.encode(chunks)
-# #     return np.array(embeddings, dtype="float32")
-
-
-# # def save_faiss_index(chunks, index_path="database/faiss_index"):
-# #     """
-# #     Create a FAISS index and save it along with the text chunks.
-# #     """
-
-# #     embeddings = create_embeddings(chunks)
-
-# #     dimension = embeddings.shape[1]
-
-# #     index = faiss.IndexFlatL2(dimension)
-# #     index.add(embeddings)
-
-# #     os.makedirs("database", exist_ok=True)
-
-# #     faiss.write_index(index, index_path)
-
-# #     with open(index_path + "_texts.pkl", "wb") as f:
-# #         pickle.dump(chunks, f)
-
-# #     print("✅ FAISS index saved successfully.")
-
-
-# # def load_faiss_index(index_path="database/faiss_index"):
-# #     """
-# #     Load the saved FAISS index and corresponding text chunks.
-# #     """
-
-# #     index = faiss.read_index(index_path)
-
-# #     with open(index_path + "_texts.pkl", "rb") as f:
-# #         chunks = pickle.load(f)
-
-# #     return index, chunks
-
-
-# # def embed_query(query):
-# #     """
-# #     Convert a user query into an embedding.
-# #     """
-
-# #     embedding = model.encode([query])
-
-# #     return np.array(embedding, dtype="float32")
-
-# import os
-# from upstash_vector import Index
-
-# # Reads UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN from env
-# index = Index.from_env()
-
-
-# def save_faiss_index(chunks, namespace="default"):
-#     """
-#     Upserts text chunks into Upstash Vector.
-#     Upstash embeds the raw text server-side using the index's built-in
-#     embedding model (set when you create the index in the Upstash console —
-#     e.g. mixedbread-ai/mxbai-embed-large-v1 or BAAI/bge-large-en-v1.5).
-
-#     Kept the same function name as before so app.py doesn't need changes.
-#     """
-
-#     # Clear old vectors for this doc/session before inserting new ones
-#     index.reset(namespace=namespace)
-
-#     vectors = [
-#         (str(i), chunk, {"text": chunk})
-#         for i, chunk in enumerate(chunks)
-#     ]
-
-#     # Upstash batches internally; 100/request is a safe chunk size
-#     batch_size = 100
-#     for start in range(0, len(vectors), batch_size):
-#         index.upsert(vectors=vectors[start:start + batch_size], namespace=namespace)
-
-#     print(f"✅ {len(chunks)} chunks upserted to Upstash Vector.")
-
-
-# def load_faiss_index(namespace="default"):
-#     """
-#     No-op placeholder kept for compatibility with retriever.py's old import.
-#     Upstash has no local index/pickle to load — retrieval happens via query().
-#     """
-#     return index, namespace
-
-
-# def embed_query(query):
-#     """
-#     No-op placeholder — Upstash embeds the query text server-side too,
-#     so retriever.py just passes the raw string to index.query().
-#     """
-#     return query
-
+Use the documented /upsert-data API for raw text, and the lightweight Upstash
+SDK for search. Do not require a local machine-learning model.
+"""
+import json
 import os
+from functools import lru_cache
+from urllib.error import HTTPError
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+
 from dotenv import load_dotenv
 from upstash_vector import Index
 
-load_dotenv()
 
-# Reads UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN from env
-index = Index.from_env()
+class UpstashConfigurationError(RuntimeError):
+    """Missing or invalid Upstash environment configuration."""
+
+
+def get_config():
+    load_dotenv()
+    url = os.getenv("UPSTASH_VECTOR_REST_URL", "").strip().rstrip("/")
+    token = os.getenv("UPSTASH_VECTOR_REST_TOKEN", "").strip()
+    if not url or not token:
+        raise UpstashConfigurationError(
+            "Set UPSTASH_VECTOR_REST_URL and UPSTASH_VECTOR_REST_TOKEN "
+            "in Vercel Preview Environment Variables."
+        )
+    if not url.startswith("https://"):
+        raise UpstashConfigurationError("Upstash REST URL must use HTTPS.")
+    return url, token
+
+
+@lru_cache(maxsize=1)
+def get_index():
+    url, token = get_config()
+    return Index(url=url, token=token)
 
 
 def save_faiss_index(chunks, namespace="default"):
+    """Replace demo document chunks in an Upstash index with a built-in model.
+
+    Note: the 'default' namespace is shared across users. Do not use this
+    app for private documents or multiple users until namespace isolation
+    and authorization are implemented.
     """
-    Upserts text chunks into Upstash Vector.
-    Upstash embeds the raw text server-side using the index's built-in
-    embedding model (set when you create the index in the Upstash console —
-    e.g. mixedbread-ai/mxbai-embed-large-v1 or BAAI/bge-large-en-v1.5).
+    if not chunks:
+        raise ValueError("Cannot index an empty document.")
 
-    Kept the same function name as before so app.py doesn't need changes.
-    """
+    url, token = get_config()
+    # Keep the existing single-document behavior. This resets the selected
+    # namespace, so it must NOT be shared with other users' documents.
+    get_index().reset(namespace=namespace)
 
-    # Clear old vectors for this doc/session before inserting new ones
-    index.reset(namespace=namespace)
-
-    vectors = [
-        (str(i), chunk, {"text": chunk})
-        for i, chunk in enumerate(chunks)
-    ]
-
-    # Upstash batches internally; 100/request is a safe chunk size
-    batch_size = 100
-    for start in range(0, len(vectors), batch_size):
-        index.upsert(vectors=vectors[start:start + batch_size], namespace=namespace)
-
-    print(f"✅ {len(chunks)} chunks upserted to Upstash Vector.")
+    endpoint = f"{url}/upsert-data/{quote(namespace, safe='')}"
+    for start in range(0, len(chunks), 100):
+        payload = [
+            {"id": str(i), "data": chunk, "metadata": {"text": chunk}}
+            for i, chunk in enumerate(chunks[start:start + 100], start=start)
+        ]
+        request = Request(
+            endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        # Upstash requires an index configured with an embedding model.
+        with urlopen(request, timeout=25) as response:
+            result = json.load(response)
+            if result.get("result") != "Success":
+                raise RuntimeError("Upstash did not confirm text indexing.")
 
 
 def load_faiss_index(namespace="default"):
-    """
-    No-op placeholder kept for compatibility with retriever.py's old import.
-    Upstash has no local index/pickle to load — retrieval happens via query().
-    """
-    return index, namespace
+    """Compatibility wrapper: the live index is stored remotely in Upstash."""
+    return get_index(), namespace
 
 
 def embed_query(query):
-    """
-    No-op placeholder — Upstash embeds the query text server-side too,
-    so retriever.py just passes the raw string to index.query().
-    """
+    """Queries are embedded remotely using the Upstash index model."""
     return query
