@@ -79,6 +79,12 @@
                     <span>{{ upload_message }}</span>
                 </div>
                 {% endif %}
+                {% if upload_error %}
+                <div class="alert" role="alert">
+                    <i class="fa-solid fa-triangle-exclamation"></i>
+                    <span>{{ upload_error }}</span>
+                </div>
+                {% endif %}
             </section>
 
             <section class="card tips-card">
