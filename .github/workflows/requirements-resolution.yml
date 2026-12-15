@@ -37,4 +37,11 @@ jobs:
           PYTHONPATH: /tmp/docmind-function-deps
         run: |
           python -c "import flask, pypdf, groq, upstash_vector, langchain_text_splitters; print('DocMind runtime imports OK')"
+      - name: Verify Flask startup and uploads without service secrets
+        env:
+          PYTHONPATH: /tmp/docmind-function-deps
+          GROQ_API_KEY: ""
+          UPSTASH_VECTOR_REST_URL: ""
+          UPSTASH_VECTOR_REST_TOKEN: ""
+        run: python -m unittest discover -s tests -p 'test_serverless_startup.py' -v
 
